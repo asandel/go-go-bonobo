@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Go Go Bonobo</title>
+<meta name="claude:search" content="Go Go Bonobo is a touch-friendly arcade game about a bonobo crossing the Congo Basin forest. The player gathers fruit and leaves, embraces other bonobos to learn skills, turns hunters into conservationists, tags cleared land and roads on satellite-style tiles, picks a route on a map, and finally confronts a coltan mine. Dark jungle-green look with a canvas play field.">
+<style>
+:root{--bg:#0e1a12;--panel:#16281b;--line:#2c4a35;--ink:#eef3e6;--dim:#9db3a0;--leaf:#5fbf6a;--gold:#f0b94a;--warn:#e2644c;--tan:#b79a66}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:ui-rounded,"SF Pro Rounded","Nunito",system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+.screen{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;padding:18px 16px;overflow-y:auto}
+.screen.on{display:flex}
+h1{font-size:44px;line-height:.95;margin:0;letter-spacing:-1px}
+h2{font-size:24px;margin:0 0 6px}
+p{line-height:1.45;margin:8px 0;color:var(--dim)}
+.btn{display:inline-block;border:0;border-radius:16px;padding:15px 22px;font:inherit;font-weight:700;font-size:17px;background:var(--leaf);color:#0b1a0e;cursor:pointer;text-align:center}
+.btn.alt{background:var(--panel);color:var(--ink);border:1.5px solid var(--line)}
+.btn.tan{background:var(--tan);color:#241a08}
+.btn:active{transform:scale(.97)}
+.wrap{width:100%;max-width:440px;margin:auto 0;display:flex;flex-direction:column;gap:12px}
+.tag{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--gold);font-weight:700}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- TITLE -->
+<style>
+#title .hero{width:150px;height:150px;align-self:center}
+#title ul{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+#title li{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14.5px;line-height:1.35;color:var(--ink)}
+#title li b{color:var(--gold)}
+</style>
+<section id="title" class="screen on">
+ <div class="wrap">
+  <canvas class="hero" id="heroCv" width="300" height="300"></canvas>
+  <div style="text-align:center"><div class="tag">Congo Basin</div><h1>Go Go<br>Bonobo</h1></div>
+  <p style="margin:0;color:var(--ink);font-size:14.5px">You are an adolescent female bonobo. Bonobos live in groups, but females leave the one they were born in around this age to join another. This is that journey.</p>
+  <ul>
+   <li><b>Move</b> by touching and dragging (or arrow keys). Reach the top of each stretch of forest.</li>
+   <li><b>Eat</b> fruit and leaves to keep your energy up. It drains as you travel, faster when you are running from a hunter.</li>
+   <li><b>Embrace</b> bonobos from the groups you pass to learn a skill.</li>
+   <li><b>Hunters</b>: run, or perform a skill in front of one and they become a conservationist. They get faster as you learn more, and some need two skills.</li>
+   <li><b>Between rounds</b>, tag cleared land and roads on satellite tiles, then choose your route. Roads bring hunters.</li>
+   <li><b>Gather 5 conservationists</b> before you go to the coltan mine.</li>
+  </ul>
+  <p id="bestTxt" style="text-align:center;margin:0;font-weight:700;color:var(--gold)"></p>
+  <button class="btn" id="startBtn">Start</button>
+ </div>
+</section>
+
+<!-- PLAY -->
+<style>
+#play{padding:0}
+#cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#hud{position:absolute;left:0;right:0;top:0;padding:10px 12px;display:flex;flex-direction:column;gap:6px;pointer-events:none;background:linear-gradient(#0e1a12d9,#0e1a1200)}
+#hud .row{display:flex;gap:10px;align-items:center;font-weight:700;font-size:14px}
+#ebar{flex:1;height:12px;border-radius:8px;background:#0008;overflow:hidden;border:1px solid #fff3}
+#efill{height:100%;width:50%;background:var(--gold);border-radius:8px}
+#chips{display:flex;gap:5px;flex-wrap:wrap;min-height:24px}
+.chip{background:#0009;border:1px solid #fff3;border-radius:20px;padding:2px 8px;font-size:12px;font-weight:600}
+.chip.used{opacity:.4}
+#perform{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);min-width:220px;box-shadow:0 6px 20px #0008}
+#perform[disabled]{opacity:.35}
+#perform.hot{animation:pulse .7s infinite alternate;background:var(--gold)}
+@keyframes pulse{to{transform:translateX(-50%) scale(1.07)}}
+#toast{position:absolute;left:12px;right:12px;top:92px;text-align:center;pointer-events:none}
+#toast span{display:inline-block;background:#000c;border-radius:12px;padding:8px 12px;font-size:14.5px;font-weight:600;line-height:1.3;opacity:0;transition:opacity .25s}
+#toast span.on{opacity:1}
+</style>
+<section id="play" class="screen">
+ <canvas id="cv"></canvas>
+ <div id="hud">
+  <div class="row"><span>⚡</span><div id="ebar"><div id="efill"></div></div><span id="consTxt">🧑‍🌾 0/5</span><span id="scoreTxt">★ 0</span></div>
+  <div id="chips"></div>
+ </div>
+ <div id="toast"><span id="toastTxt"></span></div>
+ <button class="btn" id="perform" disabled>Perform skill</button>
+</section>
+
+<!-- SATELLITE -->
+<style>
+#satCv{width:100%;aspect-ratio:1;border-radius:14px;border:2px solid var(--line);image-rendering:auto;background:#000}
+#sat .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#satWrap{position:relative;line-height:0}
+#satGrid{position:absolute;inset:2px;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(4,1fr);border-radius:12px;overflow:hidden}
+#satGrid button{border:1px solid #fff3;background:none;padding:0;font:inherit;color:#fff;font-size:20px;font-weight:800}
+#satGrid button.on{background:#f0b94a66;border:2px solid var(--gold)}
+#satGrid button.miss{border:3px dashed #ff6b57;background:#ff6b5722}
+#satGrid button.extra{background:#0008;border:2px solid #fff8}
+#satMeta{display:flex;justify-content:space-between;font-size:12.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+#satFb{min-height:22px;text-align:center;font-weight:700;line-height:1.35}
+#satKey{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;font-size:12px;color:var(--dim)}
+#satKey i{display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:5px}
+#satNote{margin:0;font-size:13.5px;color:var(--ink);min-height:36px}
+</style>
+<section id="sat" class="screen">
+ <div class="wrap">
+  <div><div class="tag" id="satCount">Tile 1 of 3</div><h2>Tag the cleared land</h2><p style="margin:0">Tap every square with cleared land. Leave it empty if it is all forest.</p></div>
+  <div id="satWrap"><canvas id="satCv" width="260" height="260"></canvas><div id="satGrid"></div></div>
+  <div id="satKey"><span><i style="background:#2c6a3a"></i>bumpy dark green: canopy</span><span><i style="background:#b0926a"></i>tan and pale patchwork: cleared</span><span><i style="background:#d6c4a0;height:3px;vertical-align:3px"></i>thin pale line: road</span><span><i style="background:#1a2c3e"></i>wide dark winding band: river</span></div>
+  <div id="satMeta"><span id="satCoord"></span><span>Simulated imagery</span></div>
+  <div class="two">
+   <button class="btn alt" id="bRoad">🛣️ Road: no</button>
+   <button class="btn" id="bSub">Submit</button>
+  </div>
+  <div id="satFb"></div><p id="satNote"></p>
+ </div>
+</section>
+
+<!-- MAP -->
+<style>
+#grid{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+.cell{aspect-ratio:1;border-radius:10px;border:2px solid transparent;background:#24312a;color:var(--ink);font:inherit;font-size:20px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0;position:relative}
+.cell.F{background:#2f7a40}.cell.P{background:#7d8f45}.cell.D{background:#a98a57;color:#221806}
+.cell.guess{background-image:repeating-linear-gradient(45deg,#0000 0 6px,#0003 6px 9px)}
+.cell.S{background:#3b6f8f}.cell.M{background:#7a3b2c}
+.cell.go{border-color:var(--gold);box-shadow:0 0 0 2px #f0b94a55;cursor:pointer}
+.cell.here::after{content:"";position:absolute;inset:22%;border-radius:50%;background:#1c1613;border:3px solid var(--gold)}
+#note{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+#note p{margin:4px 0 0;color:var(--ink);font-size:14.5px}
+#legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12.5px;color:var(--dim)}
+#legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+</style>
+<section id="map" class="screen">
+ <div class="wrap">
+  <div><div class="tag" id="mapTag">Round 1</div><h2>Where next?</h2><p style="margin:0" id="mapSub">Tap a highlighted square.</p></div>
+  <div id="grid"></div>
+  <div id="note"><div class="tag" id="noteTag"></div><p id="noteP"></p></div>
+  <div id="legend">
+   <span><i style="background:#2f7a40"></i>forest</span><span><i style="background:#7d8f45"></i>forest with clearings</span><span><i style="background:#a98a57"></i>deforested</span>
+   <span>🛣️ road</span><span>🔬 research station</span><span>⛏️ coltan mine</span><span>striped = your coding, not yet visited</span>
+  </div>
+ </div>
+</section>
+
+<!-- END -->
+<style>
+#end ul{margin:0;padding-left:18px;color:var(--ink);line-height:1.45;font-size:15px;display:grid;gap:6px}
+#selfieBox{display:none;flex-direction:column;gap:8px;align-items:center}
+#selfie{width:100%;border-radius:16px;border:3px solid var(--gold);transform:scaleX(-1)}
+#fileIn{position:absolute;opacity:0;width:1px;height:1px}
+</style>
+<section id="end" class="screen">
+ <div class="wrap">
+  <div><div class="tag">The coltan mine</div><h2 id="endH"></h2><p id="endP" style="color:var(--ink)"></p></div>
+  <div><div class="tag">What is coltan?</div>
+  <ul>
+   <li>Coltan is short for columbite-tantalite, an ore refined into the metal tantalum.</li>
+   <li>Tantalum goes into the tiny capacitors inside phones, laptops, cars and game consoles.</li>
+   <li>DR Congo is one of the world's largest sources. Much of it is dug by hand in the east of the country.</li>
+   <li>Mining camps bring forest clearing and bushmeat hunting with them, and great apes pay for it.</li>
+   <li>Bonobos live in only one country, DR Congo, south of the Congo River. They are endangered.</li>
+  </ul></div>
+  <p id="endYou" style="color:var(--ink)">And you? You reach a new group, the resident females groom you, and you stay.</p>
+  <p id="endStats"></p>
+  <label class="btn" id="blameBtn" for="fileIn">Who else is to blame?</label>
+  <input id="fileIn" type="file" accept="image/*" capture="user">
+  <div id="selfieBox"><img id="selfie" alt="Your selfie"><p style="text-align:center;color:var(--ink);font-weight:700;margin:0">There's tantalum in the phone that took this picture.</p></div>
+  <button class="btn alt" id="againBtn">Play again</button>
+ </div>
+</section>
+
+<!-- MODAL -->
+<style>
+#mute{position:fixed;left:10px;bottom:10px;z-index:5;width:42px;height:42px;border-radius:50%;border:1.5px solid var(--line);background:#16281bcc;font-size:18px;padding:0}
+#modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;padding:20px;z-index:10}
+#modal.on{display:flex}
+#mBox{background:var(--panel);border:1.5px solid var(--line);border-radius:18px;padding:18px;width:100%;max-width:380px;display:flex;flex-direction:column;gap:10px}
+#mBox p{margin:0;color:var(--ink)}
+</style>
+<button id="mute" aria-label="Sound on or off">🔊</button>
+<div id="modal"><div id="mBox"><h2 id="mT"></h2><p id="mP"></p><div id="mBtns" style="display:grid;gap:8px"></div></div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const COLS=5,ROWS=6,NEED=5;
+const SKILLS={
+ med:{n:'Medicinal plants',i:'🌿',d:'Frees you from snares.',v:'pick a healing leaf'},
+ tool:{n:'Tool use',i:'🪨',d:'Frees you from snares. Fruit gives more energy.',v:'crack a nut with a stone'},
+ calm:{n:'Reassurance',i:'🤝',d:'Hunters notice you from a shorter distance.',v:'calmly hold out a hand'},
+ rank:{n:'High rank',i:'👑',d:'Your energy drains more slowly.',v:'stand tall and unafraid'},
+ fig:{n:'Fruit tree knowledge',i:'🌳',d:'A big fruiting tree appears in every stretch.',v:'lead the way to a fruiting fig'},
+ nest:{n:'Nest building',i:'🛏️',d:'You start each stretch rested, with extra energy.',v:'weave a nest from branches'},
+ canopy:{n:'Canopy travel',i:'🌴',d:'You move faster.',v:'swing up into the canopy and back'},
+ root:{n:'Root knowledge',i:'🥔',d:'You can dig up roots, even on cleared land.',v:'dig up a root'}
+};
+function rng(s){return function(){s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id))}
+function modal(t,p,btns){$('mT').textContent=t;$('mP').textContent=p;const b=$('mBtns');b.innerHTML='';
+ btns.forEach((x,i)=>{const e=document.createElement('button');e.className='btn'+(i?' alt':'');e.textContent=x[0];e.onclick=()=>{$('modal').classList.remove('on');x[1]()};b.appendChild(e)});
+ $('modal').classList.add('on')}
+let toastT;function toast(m,ms=2600){const e=$('toastTxt');e.textContent=m;e.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove('on'),ms)}
+
+/* ---------- sound ---------- */
+let AC=null,muted=false;
+function audioOn(){try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume()}catch(e){AC=null}}
+function snd(f,d,o={}){if(!AC||muted)return;try{const t=AC.currentTime+(o.at||0),os=AC.createOscillator(),g=AC.createGain();
+ os.type=o.type||'sine';os.frequency.setValueAtTime(f,t);if(o.to)os.frequency.exponentialRampToValueAtTime(o.to,t+d);
+ g.gain.setValueAtTime(0.0001,t);g.gain.linearRampToValueAtTime(o.v||.15,t+.012);g.gain.exponentialRampToValueAtTime(.001,t+d);
+ os.connect(g);g.connect(AC.destination);os.start(t);os.stop(t+d+.03)}catch(e){}}
+const seq=(a,d,gap,o)=>a.forEach((f,i)=>snd(f,d,Object.assign({at:i*gap},o)));
+const SFX={eat:()=>snd(520,.09,{to:880,type:'triangle'}),big:()=>seq([523,659,784,1047],.14,.07,{type:'triangle'}),
+ hug:()=>{snd(392,.3,{to:494});snd(494,.35,{at:.18,to:587})},skill:()=>[523,659,784].forEach((f,i)=>snd(f,.2,{at:.45+i*.1,type:'triangle'})),
+ alert:()=>snd(140,.28,{type:'sawtooth',to:105,v:.1}),convert:()=>seq([659,784,988,1319],.22,.09,{}),hes:()=>snd(330,.2,{to:392}),
+ snare:()=>{snd(900,.05,{type:'square',v:.1});snd(180,.22,{at:.04,type:'sawtooth',to:90,v:.1})},die:()=>seq([392,330,262,196],.25,.15,{type:'triangle'}),
+ win:()=>seq([392,523,659,784],.16,.08,{type:'triangle'}),tap:()=>snd(700,.04,{type:'square',v:.04}),good:()=>{snd(660,.12);snd(990,.18,{at:.1})},
+ meh:()=>snd(300,.2,{to:240,type:'triangle'}),nope:()=>snd(200,.1,{type:'square',v:.05})};
+$('mute').onclick=()=>{muted=!muted;$('mute').textContent=muted?'🔇':'🔊';if(!muted){audioOn();SFX.tap()}};
+
+/* ---------- score and field notes ---------- */
+const FACTS=[
+ 'Bonobos live in one country only: DR Congo, south of the Congo River.',
+ 'Female bonobos leave the group they were born in around adolescence. Males stay for life.',
+ 'A female arriving in a new group often attaches herself to one older resident female first.',
+ 'Female bonobos form strong bonds with each other, even though most are unrelated.',
+ 'Females hold high rank among bonobos. Together they can outrank any male.',
+ 'A male bonobo\'s standing depends a good deal on his mother, who stays close to him into adulthood.',
+ 'Bonobos build a fresh sleeping nest of bent branches every night.',
+ 'Fruit is the main food. When fruit is scarce, bonobos eat more leaves, shoots and the pith of ground plants.',
+ 'When two bonobo groups meet, they sometimes mingle, groom and even share food.',
+ 'Bonobos were described as distinct from chimpanzees only in 1929.',
+ 'Bonobos and chimpanzees are the closest living relatives of humans.',
+ 'A female bonobo has one infant roughly every five years, so populations recover slowly.',
+ 'Wild bonobos use tools far less than chimpanzees do. Leafy branches as rain cover are one example.',
+ 'Bonobos have been seen swallowing rough leaves whole, probably to clear gut parasites.',
+ 'Bonobos are endangered. Hunting is the largest threat, and it follows roads into the forest.'];
+const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+let notes=store.get('ggb_notes',[]),best=store.get('ggb_best',0);
+function pts(n){G.score+=n}
+function titleBest(){$('bestTxt').textContent=best||notes.length?'Best run ★ '+best.toLocaleString()+' · Field notes '+notes.length+' of '+FACTS.length:''}
+titleBest();
+function newNote(){const un=FACTS.map((_,i)=>i).filter(i=>!notes.includes(i));
+ if(un.length){const i=un[(Math.random()*un.length)|0];notes.push(i);store.set('ggb_notes',notes);G.note=i;G.noteNew=true}
+ else{G.note=(Math.random()*FACTS.length)|0;G.noteNew=false}}
+
+/* ---------- game state ---------- */
+let G,R,snap;
+function idx(c,r){return r*COLS+c}
+function newGame(){
+ const r=rng((Math.random()*1e9)|0);
+ const cells=[];const mine={c:COLS-1,r:0},start={c:0,r:ROWS-1};
+ for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){
+  const d=Math.abs(x-mine.c)+Math.abs(y-mine.r);
+  let type=r()<Math.max(.1,.74-.15*d)?'defo':r()<.32?'patchy':'forest';
+  if(d===0)type='mine';
+  if(Math.abs(x-start.c)+Math.abs(y-start.r)<=1)type='forest';
+  const rd=r();cells.push({c:x,r:y,type,road:type==='mine'||(type==='defo'?rd<.75:type==='patchy'?rd<.45:rd<.12),seed:(r()*1e9)|0,coded:null,visited:false,got:false});
+ }
+ const cand=cells.filter(c=>c.type==='forest'&&!(c.c===start.c&&c.r===start.r)&&Math.abs(c.c-mine.c)+Math.abs(c.r-mine.r)>=2);
+ for(let k=0;k<3&&cand.length;k++){const i=(r()*cand.length)|0;cand[i].type='station';cand[i].road=false;cand.splice(i,1)}
+ G={cells,pos:{...start},round:1,energy:70,skills:[],cons:0,sq:0,sqRight:0,score:0,note:null};
+ startRound();
+}
+function here(){return G.cells[idx(G.pos.c,G.pos.r)]}
+function neighbors(){const o=[];[[1,0],[-1,0],[0,1],[0,-1]].forEach(([a,b])=>{const c=G.pos.c+a,r=G.pos.r+b;if(c>=0&&c<COLS&&r>=0&&r<ROWS)o.push(G.cells[idx(c,r)])});return o}
+
+/* ---------- round ---------- */
+const VW=400,WH=1900;
+function startRound(){
+ const cell=here(),r=rng(cell.seed+G.round*977);
+ snap=JSON.stringify({energy:G.energy,skills:G.skills,cons:G.cons,got:cell.got});
+ const defo=cell.type==='defo',st=cell.type==='station',pat=cell.type==='patchy',nk=G.skills.length;
+ if(G.skills.includes('nest'))G.energy=Math.min(100,G.energy+12);
+ const rx=()=>30+r()*(VW-60),ry=()=>160+r()*(WH-460);
+ R={cell,defo,st,sight:(defo?260:pat?220:190)*(G.skills.includes('calm')?.68:1),hsp:Math.min(178,146+6*nk),t:0,pause:0,over:false,used:[],hug:null,
+  p:{x:VW/2,y:WH-70,dx:0,dy:0,walk:0},foods:[],bon:[],hunt:[],snares:[],deco:[],float:[]};
+ const nf=st?12:defo?3:pat?6:9;
+ for(let i=0;i<nf;i++)R.foods.push({x:rx(),y:ry(),k:r()<.55?'fruit':'leaf'});
+ if(G.skills.includes('root'))for(let i=0;i<4;i++)R.foods.push({x:rx(),y:ry(),k:'root'});
+ if(G.skills.includes('fig'))R.foods.push({x:rx(),y:300+r()*600,k:'big'});
+ const nb=st?1:defo?(r()<.4?1:0):1;
+ for(let i=0;i<nb;i++)R.bon.push({x:rx(),y:500+r()*(WH-1100),met:false});
+ const nh=st||G.round===1?0:Math.min(5,(defo?3:pat?2:1)+(cell.road?1:0)+(G.round>5?1:0));
+ for(let i=0;i<nh;i++)R.hunt.push({x:rx(),y:250+r()*(WH-800),tx:rx(),ty:ry(),w:0,conv:false,need:nk>=3&&r()<.5?2:1});
+ const ns=st||G.round===1?0:defo?3:pat?2:1;
+ for(let i=0;i<ns;i++)R.snares.push({x:rx(),y:300+r()*(WH-700),done:false});
+ if(!st&&G.round>1){const big=R.foods.find(f=>f.k==='big');if(big)R.snares.push({x:big.x+(r()<.5?-34:34),y:big.y+30,done:false,hid:true});
+  if(G.round>2){const fr=R.foods.filter(f=>f.k==='fruit');if(fr.length){const f=fr[(r()*fr.length)|0];R.snares.push({x:f.x+(r()-.5)*30,y:f.y+26,done:false,hid:true})}}}
+ for(let i=0;i<(defo?40:95);i++)R.deco.push({x:r()*VW,y:r()*WH,s:16+r()*30,c:r()});
+ R.deco.sort((a,b)=>a.y-b.y);
+ show('play');resize();hud();
+ const tc=defo?'D':pat?'P':'F',nm={F:'intact forest',P:'forest with clearings',D:'mostly cleared'};
+ if(cell.coded&&cell.coded!==tc&&!st)toast('You coded this tile as '+nm[cell.coded]+'. On the ground it is '+nm[tc]+'.',3800);
+ else if(st&&!cell.got){cell.got=true;G.cons++;pts(200);SFX.convert();hud();toast('Research station. No hunters here, and a researcher joins you. +1 conservationist',3800)}
+ else if(st)toast('Research station. Safe ground.');
+ else if(G.round===1)toast('Find the other bonobo, then head for the top.',3500);
+ else if(defo)toast('Cleared land. Little food, more hunters.');
+ else if(cell.road)toast('A road runs through here. Roads bring hunters.');
+ last=performance.now();requestAnimationFrame(loop);
+}
+function hud(){
+ $('efill').style.width=Math.max(0,Math.min(100,G.energy))+'%';
+ $('efill').style.background=G.energy<25?'var(--warn)':'var(--gold)';
+ $('consTxt').textContent='🧑‍🌾 '+G.cons+'/'+NEED;$('scoreTxt').textContent='★ '+G.score;
+ $('chips').innerHTML=G.skills.map(k=>'<span class="chip'+(R&&R.used.includes(k)?' used':'')+'">'+SKILLS[k].i+' '+SKILLS[k].n+'</span>').join('');
+ const left=G.skills.filter(k=>!R.used.includes(k)).length;
+ $('perform').disabled=!left;$('perform').textContent=left?'Perform skill ('+left+')':'Perform skill';
+}
+function die(title,msg){
+ if(R.over)return;R.over=true;SFX.die();
+ modal(title,msg,[['Try this stretch again',()=>{const s=JSON.parse(snap);G.energy=Math.max(s.energy,40);G.skills=s.skills;G.cons=s.cons;here().got=s.got;startRound()}]]);
+}
+function endRound(){
+ if(R.over)return;R.over=true;SFX.win();pts(100);newNote();R.cell.visited=true;G.round++;
+ codeQueue=neighbors().filter(c=>(c.type==='forest'||c.type==='defo'||c.type==='patchy')&&!c.coded&&!c.visited);codeI=0;
+ codeQueue.length?showTile():showMap();
+}
+$('perform').onclick=()=>{
+ if(R.over||R.pause>0)return;
+ const k=G.skills.find(s=>!R.used.includes(s));if(!k)return;
+ let best=null,bd=215;R.hunt.forEach(h=>{if(h.conv)return;const d=Math.hypot(h.x-R.p.x,h.y-R.p.y);if(d<bd){bd=d;best=h}});
+ if(!best){SFX.nope();toast('No hunter close enough to see it.');return}
+ R.used.push(k);R.pause=.7;
+ if(--best.need>0){SFX.hes();toast('You '+SKILLS[k].v+'. The poacher hesitates. One more skill will do it.',3200);hud();return}
+ best.conv=true;G.cons++;pts(150);SFX.convert();
+ R.float.push({x:best.x,y:best.y-30,t:0,s:'+1 🧑‍🌾'});
+ toast('You '+SKILLS[k].v+'. The hunter puts the spear down and becomes a conservationist.',3600);hud();
+};
+function snare(s){
+ s.done=true;R.pause=1e9;SFX.snare();const o=[];
+ const free=()=>{R.pause=0;last=performance.now()};
+ if(G.skills.includes('med'))o.push(['🌿 Treat it with medicinal plants',()=>{toast('The wound is treated and the wire slips off.');free()}]);
+ if(G.skills.includes('tool'))o.push(['🪨 Pry it off with a tool',()=>{toast('A stick through the loop and you are out.');free()}]);
+ if(G.cons>0)o.push(['🧑‍🌾 Have a conservationist remove it (−1)',()=>{G.cons--;hud();toast('The snare is removed. One conservationist stays behind to clear the rest.');free()}]);
+ o.push(['Struggle free (−30 energy)',()=>{G.energy-=30;hud();free();if(G.energy<=0)die('Out of energy','The snare took the last of your strength.')}]);
+ modal('Caught in a snare','A wire loop closes around your wrist.',o);
+}
+
+/* ---------- loop ---------- */
+const cv=$('cv'),cx=cv.getContext('2d');let sc=1,vh=700,last=0;
+function resize(){const d=Math.min(2,window.devicePixelRatio||1),w=cv.clientWidth,h=cv.clientHeight;cv.width=w*d;cv.height=h*d;sc=w/VW*d;vh=h*d/sc}
+addEventListener('resize',()=>{if($('play').classList.contains('on'))resize()});
+const keys={};let ptr=null;
+addEventListener('keydown',e=>{keys[e.key]=1;if(e.key.startsWith('Arrow'))e.preventDefault()});addEventListener('keyup',e=>keys[e.key]=0);
+cv.addEventListener('pointerdown',e=>{ptr={x:e.clientX,y:e.clientY};try{cv.setPointerCapture(e.pointerId)}catch(_){}});
+cv.addEventListener('pointermove',e=>{if(ptr)ptr={x:e.clientX,y:e.clientY}});
+['pointerup','pointercancel'].forEach(n=>cv.addEventListener(n,()=>ptr=null));
+function camY(){return Math.max(0,Math.min(WH-vh,R.p.y-vh*.62))}
+function loop(now){
+ if(!$('play').classList.contains('on')||R.over)return;
+ const dt=Math.min(.05,(now-last)/1000);last=now;
+ if(R.pause>0)R.pause-=dt;else update(dt);
+ draw();requestAnimationFrame(loop);
+}
+function update(dt){
+ const p=R.p;R.t+=dt;
+ let dx=(keys.ArrowRight||keys.d?1:0)-(keys.ArrowLeft||keys.a?1:0),dy=(keys.ArrowDown||keys.s?1:0)-(keys.ArrowUp||keys.w?1:0);
+ if(ptr){const k=cv.clientWidth/VW,px=p.x*k,py=(p.y-camY())*k;const ax=ptr.x-px,ay=ptr.y-py;if(Math.hypot(ax,ay)>10){dx=ax;dy=ay}}
+ const m=Math.hypot(dx,dy);
+ const ps=G.skills.includes('canopy')?207:185;
+ if(m>0){p.x+=dx/m*ps*dt;p.y+=dy/m*ps*dt;p.walk+=dt*11;if(Math.abs(dx/m)>.25)p.face=dx>0?1:-1}
+ p.x=Math.max(16,Math.min(VW-16,p.x));p.y=Math.min(WH-20,p.y);
+ G.energy-=dt*2.3*(G.skills.includes('rank')?.72:1)*(R.chased&&m>0?1.8:1);
+ // food
+ R.foods=R.foods.filter(f=>{if(Math.hypot(f.x-p.x,f.y-p.y)<(f.k==='big'?40:24)){
+   let e=f.k==='fruit'?16:f.k==='leaf'?8:f.k==='root'?12:45;if(f.k==='fruit'&&G.skills.includes('tool'))e=24;
+   G.energy=Math.min(100,G.energy+e);R.float.push({x:f.x,y:f.y,t:0,s:'+'+e});pts(5);f.k==='big'?SFX.big():SFX.eat();return false}return true});
+ // bonobos
+ R.bon.forEach(b=>{if(!b.met&&Math.hypot(b.x-p.x,b.y-p.y)<30){b.met=true;R.pause=1.3;R.hug=b;SFX.hug();
+   const pool=Object.keys(SKILLS).filter(k=>!G.skills.includes(k));
+   if(pool.length){const k=pool[(Math.random()*pool.length)|0];G.skills.push(k);pts(100);SFX.skill();toast('Embrace! You learned '+SKILLS[k].n+' '+SKILLS[k].i+'. '+SKILLS[k].d,4200)}
+   else{G.energy=Math.min(100,G.energy+20);toast('Embrace! A good grooming session. +20 energy')}}});
+ // hunters
+ const sight=R.sight;let near=false;R.chased=false;
+ R.hunt.forEach(h=>{if(h.conv)return;const d=Math.hypot(h.x-p.x,h.y-p.y);
+  if(d<215)near=true;
+  if(d<24){die('A hunter caught you','Bonobos are hunted for bushmeat across their range.');return}
+  let tx=h.tx,ty=h.ty,sp=55;if(d<sight){tx=p.x;ty=p.y;sp=R.hsp;if(!h.chase)SFX.alert();h.chase=true;R.chased=true}else{h.chase=false;h.w-=dt;if(h.w<=0||Math.hypot(tx-h.x,ty-h.y)<8){h.w=2+Math.random()*2;h.tx=Math.max(30,Math.min(VW-30,h.x+(Math.random()-.5)*260));h.ty=Math.max(200,Math.min(WH-300,h.y+(Math.random()-.5)*260))}}
+  const q=Math.hypot(tx-h.x,ty-h.y)||1;h.x+=(tx-h.x)/q*sp*dt;h.y+=(ty-h.y)/q*sp*dt});
+ $('perform').classList.toggle('hot',near&&!$('perform').disabled);
+ R.snares.forEach(s=>{if(!s.done&&Math.hypot(s.x-p.x,s.y-p.y)<17)snare(s)});
+ R.float=R.float.filter(f=>(f.t+=dt)<1);
+ hud();
+ if(G.energy<=0)die('Out of energy','You could not find enough to eat.');
+ else if(p.y<55)endRound();
+}
+
+/* ---------- drawing ---------- */
+function ell(c,x,y,rx,ry,f){c.beginPath();c.ellipse(x,y,rx,ry,0,0,7);c.fillStyle=f;c.fill()}
+function bonobo(c,x,y,s,w,friend,dir){
+ const sw=Math.sin(w)*3.2,fur=friend?'#33271f':'#211914',hair=friend?'#3d2f26':'#2b211b',hx=10,hy=-8;
+ c.save();c.translate(x,y);
+ if(friend){c.beginPath();c.arc(0,2,30*s,0,7);c.strokeStyle='#f0b94a88';c.lineWidth=2;c.setLineDash([4,5]);c.stroke();c.setLineDash([])}
+ c.scale((dir||1)*s,s);
+ ell(c,1,21,19,4,'#0004');
+ ell(c,-12-sw,13,3.2,8.5,'#17110e');ell(c,5+sw,12,3,10,'#17110e');
+ c.save();c.rotate(-.14);ell(c,-2,3,14.5,9,fur);c.restore();
+ for(let i=0;i<6;i++)ell(c,-13+i*4.2,9.5+(i%2)*1.2,3,3.6,fur);
+ ell(c,-8+sw,13,3.4,8.5,fur);ell(c,9-sw,12,3.1,10,fur);
+ ell(c,hx-10.5,hy,2.8,3.2,'#5a463c');ell(c,hx+10.5,hy,2.8,3.2,'#5a463c');
+ ell(c,hx,hy,10.5,10.5,fur);
+ ell(c,hx,hy+1.5,6.6,7,'#4a3b33');
+ ell(c,hx,hy+5,4.8,3.6,'#7a675b');
+ ell(c,hx-3,hy+.6,1.7,1.9,'#1a120e');ell(c,hx+3,hy+.6,1.7,1.9,'#1a120e');
+ ell(c,hx-2.5,hy,.55,.55,'#fff');ell(c,hx+3.5,hy,.55,.55,'#fff');
+ ell(c,hx-.9,hy+3.9,.45,.35,'#2a1f1a');ell(c,hx+.9,hy+3.9,.45,.35,'#2a1f1a');
+ c.strokeStyle='#2a1f1a';c.lineWidth=.7;c.lineCap='round';c.beginPath();c.arc(hx,hy+4.6,2.2,.5,Math.PI-.5);c.stroke();
+ c.fillStyle=hair;
+ for(const k of[-1,1]){c.beginPath();c.moveTo(hx,hy-11.5);c.quadraticCurveTo(hx+k*10,hy-12,hx+k*12.5,hy-3);
+  c.lineTo(hx+k*14,hy+5);c.lineTo(hx+k*11.6,hy+2.2);c.lineTo(hx+k*11.2,hy+7);c.lineTo(hx+k*9.2,hy+3);c.lineTo(hx+k*8.2,hy+6.5);c.lineTo(hx+k*6.8,hy+1);
+  c.quadraticCurveTo(hx+k*5.5,hy-4.5,hx,hy-6.5);c.closePath();c.fill()}
+ c.strokeStyle='#7a675b';c.lineWidth=.9;c.beginPath();c.moveTo(hx,hy-11.3);c.lineTo(hx,hy-6.6);c.stroke();
+ c.restore();
+}
+function person(c,h){
+ const x=h.x,y=h.y;ell(c,x,y+20,11,4,'#0004');
+ c.fillStyle=h.conv?'#2f9a62':h.need>1?'#3f352b':'#7b6a48';c.beginPath();c.roundRect(x-8,y-6,16,24,5);c.fill();
+ ell(c,x,y-13,7,7,'#6a4a36');
+ c.fillStyle=h.conv?'#d8c48a':h.need>1?'#111':'#b3392d';c.beginPath();c.roundRect(x-9,y-22,18,7,3);c.fill();
+ if(h.conv){c.fillStyle='#fff';c.font='700 11px system-ui';c.textAlign='center';c.fillText('♥',x,y+8)}
+ else{if(h.need>1){c.fillStyle='#fff';c.font='700 11px system-ui';c.textAlign='center';c.fillText('●●',x,y-28)}c.strokeStyle='#d9d2c0';c.lineWidth=2;c.beginPath();c.moveTo(x+11,y+18);c.lineTo(x+11,y-26);c.stroke();c.fillStyle='#d9d2c0';c.beginPath();c.moveTo(x+8,y-26);c.lineTo(x+14,y-26);c.lineTo(x+11,y-34);c.fill()}
+}
+function draw(){
+ const c=cx,cy=camY(),p=R.p;c.setTransform(sc,0,0,sc,0,-cy*sc);
+ c.fillStyle=R.defo?'#8d7850':'#1d4428';c.fillRect(0,cy,VW,vh);
+ R.deco.forEach(d=>{if(d.y<cy-50||d.y>cy+vh+50)return;
+  if(R.defo){if(d.c<.55){ell(c,d.x,d.y,d.s*.28,d.s*.2,'#5b4630');ell(c,d.x,d.y-2,d.s*.2,d.s*.12,'#a98f63')}else ell(c,d.x,d.y,d.s*.7,d.s*.45,d.c<.8?'#9a8459':'#7f8a4c')}
+  else ell(c,d.x,d.y,d.s,d.s*.8,d.c<.33?'#1a3d24':d.c<.66?'#24512f':'#2b5d36')});
+ // exit
+ const g=c.createLinearGradient(0,0,0,90);g.addColorStop(0,'#f0b94acc');g.addColorStop(1,'#f0b94a00');c.fillStyle=g;c.fillRect(0,0,VW,90);
+ c.fillStyle='#fff';c.font='800 15px system-ui';c.textAlign='center';c.fillText('▲  ONWARD  ▲',VW/2,34);
+ if(R.st){c.fillStyle='#d9d2c0';c.beginPath();c.roundRect(VW/2-60,WH/2-30,120,60,6);c.fill();c.fillStyle='#3b6f8f';c.beginPath();c.moveTo(VW/2-70,WH/2-30);c.lineTo(VW/2,WH/2-66);c.lineTo(VW/2+70,WH/2-30);c.fill();c.fillStyle='#16281b';c.font='700 12px system-ui';c.fillText('RESEARCH STATION',VW/2,WH/2+6)}
+ R.snares.forEach(s=>{if(s.done)return;c.strokeStyle=s.hid?'#cfd3d640':'#cfd3d6aa';c.lineWidth=1.5;c.beginPath();c.ellipse(s.x,s.y,9,5,0,0,7);c.stroke();c.beginPath();c.moveTo(s.x+9,s.y);c.lineTo(s.x+20,s.y-9);c.stroke()});
+ R.foods.forEach(f=>{const b=Math.sin(R.t*3+f.x)*1.5;
+  if(f.k==='fruit'){ell(c,f.x,f.y+b,8,8,'#d9482f');ell(c,f.x-2.5,f.y-2.5+b,2.5,2.5,'#ff9a7a');c.fillStyle='#3d7a34';c.fillRect(f.x-1,f.y-12+b,2,5)}
+  else if(f.k==='leaf'){c.save();c.translate(f.x,f.y+b);c.rotate(.6);ell(c,0,0,10,5,'#7ad36a');c.strokeStyle='#2d6a2a';c.lineWidth=1;c.beginPath();c.moveTo(-9,0);c.lineTo(9,0);c.stroke();c.restore()}
+  else if(f.k==='root'){ell(c,f.x,f.y,9,6,'#c79a5c');ell(c,f.x+6,f.y+3,4,3,'#b0844a');c.fillStyle='#6dbb58';c.fillRect(f.x-1,f.y-12,2,7)}
+  else{c.fillStyle='#5a3d22';c.fillRect(f.x-6,f.y-6,12,30);ell(c,f.x,f.y-22,38,30,'#2f7a3c');for(let i=0;i<7;i++)ell(c,f.x+Math.cos(i*1.9)*24,f.y-22+Math.sin(i*2.3)*17,4,4,'#e0502f')}});
+ R.bon.forEach(b=>{if(R.hug===b&&R.pause>0&&R.pause<5)return;bonobo(c,b.x,b.y,1,0,!b.met,-1)});
+ R.hunt.forEach(h=>{if(!h.conv){const s=R.sight;c.beginPath();c.arc(h.x,h.y,s,0,7);c.fillStyle=h.chase?'#e2644c22':'#e2644c0d';c.fill();c.strokeStyle='#e2644c55';c.lineWidth=1;c.stroke()}person(c,h)});
+ if(R.hug&&R.pause>0&&R.pause<5){bonobo(c,p.x-13,p.y,1,0,false,1);bonobo(c,p.x+13,p.y,1,0,false,-1);c.font='18px system-ui';c.fillStyle='#ff7d92';for(let i=0;i<3;i++)c.fillText('♥',p.x-16+i*16,p.y-30-((1.3-R.pause)*26)-i%2*8)}
+ else bonobo(c,p.x,p.y,1,p.walk,false,p.face||1);
+ R.float.forEach(f=>{c.globalAlpha=1-f.t;c.fillStyle='#fff';c.font='800 15px system-ui';c.textAlign='center';c.fillText(f.s,f.x,f.y-18-f.t*26);c.globalAlpha=1});
+}
+
+/* ---------- satellite tiles ---------- */
+function h2(x,y,s){let h=Math.imul(x,374761393)+Math.imul(y,668265263)+Math.imul(s,1442695041)|0;h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967296}
+function vn(x,y,s){const xi=Math.floor(x),yi=Math.floor(y),fx=x-xi,fy=y-yi,u=fx*fx*(3-2*fx),v=fy*fy*(3-2*fy);
+ const a=h2(xi,yi,s),b=h2(xi+1,yi,s),c=h2(xi,yi+1,s),d=h2(xi+1,yi+1,s);return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v}
+function fbm(x,y,s){return vn(x,y,s)*.5+vn(x*2,y*2,s+1)*.27+vn(x*4,y*4,s+2)*.15+vn(x*8,y*8,s+3)*.08}
+function makeTile(can,cell){
+ const S=can.width,c=can.getContext('2d'),img=c.createImageData(S,S),d=img.data,r=rng(cell.seed),s=cell.seed%9973,q=S/4;
+ const defo=cell.type==='defo'||cell.type==='mine',pat=cell.type==='patchy';
+ const T=.43+r()*.06,ra=(r()-.5)*.8,rb=S*(.25+r()*.5),river=!defo&&r()<.4,rv=S*(.2+r()*.6),haze=r()*.12;
+ const bx=S*(.25+r()*.5),by=S*(.25+r()*.5),br=S*(.15+r()*.1),cnt=new Array(16).fill(0);
+ for(let y=0;y<S;y++)for(let x=0;x<S;x++){
+  const i=(y*S+x)*4,n=fbm(x/55,y/55,s),hf=vn(x/2.3,y/2.3,s+7)*.6+vn(x/5,y/5,s+8)*.4;
+  let R_=18+30*hf,G_=52+58*hf,B_=24+20*hf;
+  const road=cell.road&&Math.abs(y-(ra*x+rb+6*Math.sin(x/17)))<(defo?1.7:1.3);
+  const nearRoad=cell.road&&(defo||pat)&&Math.abs(y-(ra*x+rb))<(defo?13:7)&&vn(x/9,y/9,s+4)>(defo?.35:.55);
+  const cl=defo?(n>T||nearRoad):pat?(Math.hypot(x-bx,y-by)<br*(.55+.9*vn(x/30,y/30,s+11))||nearRoad):false;
+  if(cl){cnt[Math.min(3,y/q|0)*4+Math.min(3,x/q|0)]++;const f=h2(Math.floor((x+y*.2)/15),Math.floor((y-x*.2)/15),s+5),g=vn(x/3,y/3,s+6)*18;
+   if(f<.45){R_=176+g;G_=146+g;B_=100+g*.6}else if(f<.8){R_=128+g;G_=150+g;B_=78+g*.5}else{R_=150+g;G_=112+g;B_=74+g*.5}}
+  if(road){R_=214;G_=196;B_=160}
+  if(river&&Math.abs(x-(rv+30*Math.sin(y/38)+10*Math.sin(y/13)))<4.5+2.5*Math.sin(y/21)){R_=26;G_=44;B_=62}
+  d[i]=R_+(255-R_)*haze;d[i+1]=G_+(255-G_)*haze;d[i+2]=B_+(255-B_)*haze;d[i+3]=255}
+ c.putImageData(img,0,0);
+ return{sq:cnt.map(v=>v/(q*q)>.1),road:!!cell.road,river};
+}
+let codeQueue=[],codeI=0,codeDone=false,truth=null,tags=[],roadTag=false;
+function showTile(){
+ const cell=codeQueue[codeI];show('sat');codeDone=false;roadTag=false;tags=new Array(16).fill(false);
+ $('satFb').textContent='';$('satNote').textContent='';$('bSub').textContent='Submit';$('bRoad').textContent='🛣️ Road: no';
+ $('satCount').textContent='Tile '+(codeI+1)+' of '+codeQueue.length;
+ $('satCoord').textContent=(0.4+cell.r*.55).toFixed(2)+'°S  '+(19.2+cell.c*1.05).toFixed(2)+'°E';
+ truth=makeTile($('satCv'),cell);
+ const g=$('satGrid');g.innerHTML='';
+ for(let i=0;i<16;i++){const b=document.createElement('button');b.onclick=()=>{if(codeDone)return;SFX.tap();tags[i]=!tags[i];b.classList.toggle('on',tags[i])};g.appendChild(b)}
+}
+$('bRoad').onclick=()=>{if(codeDone)return;roadTag=!roadTag;$('bRoad').textContent='🛣️ Road: '+(roadTag?'yes':'no')};
+$('bSub').onclick=()=>{
+ if(codeDone){codeI++;codeI<codeQueue.length?showTile():showMap();return}
+ codeDone=true;const cell=codeQueue[codeI],n=tags.filter(Boolean).length;let m=0;
+ [...$('satGrid').children].forEach((b,i)=>{if(tags[i]===truth.sq[i])m++;else b.classList.add(truth.sq[i]?'miss':'extra')});
+ const rok=roadTag===truth.road;cell.coded=n===0?'F':n<=9?'P':'D';cell.codedRoad=roadTag;G.sq+=16;G.sqRight+=m;pts(m*3+(m>=14&&rok?20:0));
+ let t=m+'/16 squares match · road '+(rok?'✓':'✗ ('+(truth.road?'there is one':'none here')+')');
+ if(m>=14&&rok){G.energy=Math.min(100,G.energy+8);t+=' · sharp eyes, +8 energy'}
+ else if(m<16)t+=' · dashed = missed';
+ m>=14&&rok?SFX.good():SFX.meh();$('satFb').textContent=t;$('satFb').style.color=m>=14&&rok?'var(--leaf)':'var(--gold)';$('bSub').textContent='Next';
+ $('satNote').textContent=truth.road?'Roads are how hunters, loggers and settlers get into a forest. Clearing usually spreads outward from them.':truth.river&&roadTag?'The dark winding band is a river. Rivers meander and vary in width; roads are thin, pale and nearly straight.':cell.type==='patchy'?'A hole in otherwise intact canopy is often a new farm plot or logging gap. This is how fragmentation starts.':cell.type==='defo'?'Patchwork fields with only scraps of canopy left. Little food here, and little cover.':'Unbroken canopy. This is what most of the bonobo range still looks like.';
+};
+
+/* ---------- map ---------- */
+function showMap(){
+ show('map');$('mapTag').textContent='After round '+(G.round-1)+' · '+G.cons+'/'+NEED+' conservationists';
+ $('noteTag').textContent=(G.noteNew?'New field note · ':'Field note · ')+notes.length+' of '+FACTS.length;$('noteP').textContent=FACTS[G.note];
+ const nb=neighbors(),g=$('grid');g.innerHTML='';
+ G.cells.forEach(c=>{const e=document.createElement('button');e.className='cell';
+  if(c.type==='station'){e.classList.add('S');e.textContent='🔬'}
+  else if(c.type==='mine'){e.classList.add('M');e.textContent='⛏️'}
+  else if(c.visited){e.classList.add(c.type==='forest'?'F':c.type==='patchy'?'P':'D');if(c.road)e.textContent='🛣️'}
+  else if(c.coded){e.classList.add(c.coded,'guess');if(c.codedRoad)e.textContent='🛣️'}
+  else e.textContent='?';
+  if(c.c===G.pos.c&&c.r===G.pos.r)e.classList.add('here');
+  if(nb.includes(c)){e.classList.add('go');e.onclick=()=>go(c)}
+  g.appendChild(e)});
+}
+function go(c){
+ const move=()=>{G.pos={c:c.c,r:c.r};startRound()};
+ if(c.type==='mine'){
+  modal('The coltan mine','You have '+G.cons+' of '+NEED+' conservationists. '+(G.cons>=NEED?'That is enough to shut it down.':'That may not be enough to shut it down. There is no coming back from here.'),
+   [['Go to the mine',()=>ending()],['Not yet',()=>{}]]);
+ }else move();
+}
+
+/* ---------- ending ---------- */
+function ending(){
+ show('end');const win=G.cons>=NEED;pts((win?1000:0)+G.cons*50);const rec=G.score>best;if(rec){best=G.score;store.set('ggb_best',best)}titleBest();
+ $('endH').textContent=win?'The mine shuts down':'The mine keeps digging';
+ $('endP').textContent=win?'With '+G.cons+' conservationists at your side, the operation closes. The companies sign a deal to buy tantalum from regulated, monitored mines instead, in Australia for one.'
+  :'With only '+G.cons+' conservationist'+(G.cons===1?'':'s')+', nobody at the mine listens. The pits stay open and the forest around them keeps shrinking.';
+ $('endStats').textContent='Score ★ '+G.score.toLocaleString()+(rec?' · a new best. ':' · best ★ '+best.toLocaleString()+'. ')+'Field notes '+notes.length+' of '+FACTS.length+'. You crossed '+(G.round-1)+' stretches of forest and tagged '+G.sq+' squares of imagery, '+G.sqRight+' correctly.';
+ $('selfieBox').style.display='none';$('blameBtn').style.display='';$('fileIn').value='';
+}
+$('fileIn').onchange=e=>{const f=e.target.files&&e.target.files[0];if(!f)return;
+ $('selfie').src=URL.createObjectURL(f);$('selfieBox').style.display='flex';$('blameBtn').style.display='none';
+ setTimeout(()=>$('selfieBox').scrollIntoView({behavior:'smooth'}),100)};
+$('againBtn').onclick=$('startBtn').onclick=()=>{audioOn();newGame()};
+
+/* title art */
+(function(){const c=$('heroCv').getContext('2d');ell(c,150,150,140,140,'#1d4428');for(let i=0;i<14;i++)ell(c,150+Math.cos(i*2.4)*95,150+Math.sin(i*1.7)*95,34,28,i%2?'#24512f':'#2b5d36');bonobo(c,128,150,4.4,0)})();
+</script>
+</body>
+</html>
